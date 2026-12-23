@@ -14,7 +14,7 @@ difference is that it has special lock script processing.
 The following diagram provides an overview of OTX and how it is organized:
 <img src="./otx.png">
 
-We will describe it in detail later.
+Different colors represent distinct OTXs. There are 3 OTXs in total shown above.
 
 ## Script
 ckb-lean-lock has following script structure:
@@ -40,18 +40,19 @@ Each LeanLockWitness describes a corresponding OTX. The `input_count` and `outpu
 ## Unlock Process
 When a ckb-lean-lock starts, it reads its lock script via `ckb_load_script`, denoted as `S`.
 It then iterates over all lock scripts in the input cells, starting at offset zero, find first lock script's `code_hash`/`hash_type` same to `S`. 
-continue when `args` is the same as `S.args`, otherwise exit with zero. In this way, only the first lock script with `S.code_hash` and `S.hash_type` is executed in a transaction; the others are skipped.
+It continues when `args` matches `S.args`, and otherwise exits with zero. This way, only the first ckb-lean-lock script in a transaction is executed; the others are skipped, so the aggregated signature is verified only once.
 
 The script maintains two variables, `current_input_index` and `current_output_index`, as the starting offsets of a new OTX. Initially, both are zero.
-It loads the witness via `ckb_load_witness` at `current_input_index`, then parses it as a molecule `LeanLockWitness`.
+It loads the witness via `ckb_load_witness` at `current_input_index`, then parses it as a molecule `LeanLockWitness`. The first cell in an OTX must use the ckb-lean-lock script. There can be multiple ckb-lean-lock cells, with pubkeys either the same as or different from that of the first one.
+In an OTX, cells that share the same ckb-lean-lock script can be grouped. Except for the first cell in the group, the ckb-lean-lock script does not read anything from the corresponding witness of the remaining cells in the same group.
 
-Then it follows [CKB_TX_MESSAGE_ALL](https://github.com/nervosnetwork/rfcs/pull/446) as the signing message, except for the following:
-- The input cells start from `current_input_index` and end at `current_input_index + LeanLockWitness.input_count` (exclusive).
-- The output cells start from `current_output_index` and end at `current_output_index + LeanLockWitness.output_count` (exclusive).
-- `LeanLockWitness`'s `signature` must be set to `None`.
-- The transaction hash is not included.
-- For all witnesses whose corresponding lock script has the same `code_hash`/`hash_type` as `S`, the witness must be either `None` or a `WitnessArgs` whose lock field is a `LeanLockWitness`. Its `signature` must be set to `None` while calculating the signing message.
-- For each witness in sequential order within the OTX (still following the convention in `CKB_TX_MESSAGE_ALL`):
+Then it follows [CKB_TX_MESSAGE_ALL](https://github.com/nervosnetwork/rfcs/pull/446) convention, as following:
+- Process each input cell of the current transaction in sequential order, from `current_input_index` to `current_input_index + LeanLockWitness.input_count` (exclusive); then process each output cell, from `current_output_index` to `current_output_index + LeanLockWitness.output_count` (exclusive).
+    * The full CellOutput structure of the current cell, serialized in molecule format, which is also the full content returned by the Load Cell syscall, given the correct index and source.
+    * The length of the current cell's data, packed as a little-endian unsigned 32-bit integer.
+    * The full data of the current cell, or the full content returned by the Load Cell Data syscall, given the correct index and source.
+
+- For all witnesses (in the same range as the input cells) whose corresponding lock script has the same `code_hash`/`hash_type` as `S`, the witness must be either `None` or a `WitnessArgs` whose lock field is a `LeanLockWitness`. Its `signature` must be set to `None` when calculating the signing message. For each witness in sequential order within the OTX:
    - Hash the length of the witness field, packed as a little-endian unsigned 32-bit integer.
    - Hash the full witness field, or the full content returned by the Load Witness syscall, given the correct index and source.
 
@@ -64,9 +65,9 @@ Finally, use leanVM's signature verification with the following parameters:
 - parse the witness of the first lock script matching `S.code_hash` and `S.hash_type` to obtain the signature.
 
 ## Q & A
-- skip cell_deps
-- skip header_deps
-- secp256k1/blake160
+* Q: Why are cell_deps and header_deps not included in CKB_TX_MESSAGE_ALL?
+- A: Because cell_deps and header_deps can be duplicated across OTXs, so we cannot handle them individually.
 
-## Example
+* Q: Can existing type scripts (like DAO, xUDT) be used in OTX?
+- A: Unfortunately, they can't be used without modification. Previously, I wanted to modify a version based on [cobuild](https://github.com/cryptape/ckb-transaction-cobuild-poc), but cobuild also requires type scripts to be updated. Also, cobuild is a very complicated system that is hard to understand. So I choose a simple way to demonstrate this signature aggregation.
 
