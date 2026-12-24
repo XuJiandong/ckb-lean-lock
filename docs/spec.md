@@ -48,7 +48,8 @@ In an OTX, cells that share the same ckb-lean-lock script can be grouped. Except
 
 Then it follows [CKB_TX_MESSAGE_ALL](https://github.com/nervosnetwork/rfcs/pull/446) convention, as following:
 - Process each input cell of the current transaction in sequential order, from `current_input_index` to `current_input_index + LeanLockWitness.input_count` (exclusive); then process each output cell, from `current_output_index` to `current_output_index + LeanLockWitness.output_count` (exclusive).
-    * The full CellOutput structure of the current cell, serialized in molecule format, which is also the full content returned by the Load Cell syscall, given the correct index and source.
+    * The full CellInput structure of each input cell, serialized in molecule format.
+    * The full CellOutput structure of each cell, whether input or output, serialized in molecule format.
     * The length of the current cell's data, packed as a little-endian unsigned 32-bit integer.
     * The full data of the current cell, or the full content returned by the Load Cell Data syscall, given the correct index and source.
 
