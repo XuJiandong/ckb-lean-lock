@@ -1,9 +1,9 @@
-// Test-only deterministic signing keys. Each request is a seed byte and an OTX digest.
+// A seed alone returns its public key. One seed/digest record returns a raw
+// signature, and multiple records return an aggregate proof.
 use lean_sphincs::LeanSphincsExpandedSecretKey;
 use std::io::{self, Read, Write};
 
 fn main() {
-    dispatch::TieredProver::init();
     let mut request = Vec::new();
     io::stdin().read_to_end(&mut request).unwrap();
     let mut out = io::stdout().lock();
@@ -16,8 +16,14 @@ fn main() {
         }
         let mut message = [0; 40];
         message[..32].copy_from_slice(&record[1..]);
-        claims.push((key.public_key(), message, key.sign(&message)));
+        let signature = key.sign(&message);
+        if request.len() == 33 {
+            out.write_all(&signature.to_bytes()).unwrap();
+            return;
+        }
+        claims.push((key.public_key(), message, signature));
     }
+    dispatch::TieredProver::init();
     let (claims, proof, _) =
         aggregation::aggregate(&[], vec![], claims, None, aggregation::OutputClaims::All, 1)
             .unwrap();

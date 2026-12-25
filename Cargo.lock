@@ -348,6 +348,7 @@ version = "0.1.0"
 dependencies = [
  "ckb-std",
  "keccak256",
+ "lean_sphincs",
  "miniz_oxide 0.8.9",
  "molecule",
  "verifier",
@@ -1070,6 +1071,14 @@ name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+
+[[package]]
+name = "lean_sphincs"
+version = "0.1.0"
+source = "git+https://github.com/XuJiandong/leanVM.git?rev=b3726b90ec733dad06e6dbf10939948d6f88d611#b3726b90ec733dad06e6dbf10939948d6f88d611"
+dependencies = [
+ "keccak256",
+]
 
 [[package]]
 name = "libc"

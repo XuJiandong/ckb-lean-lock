@@ -7,6 +7,7 @@ edition = "2024"
 ckb-std = { version = "1.1", default-features = false, features = ["ckb-types", "allocator", "calc-hash"] }
 verifier = { git = "https://github.com/XuJiandong/leanVM.git", rev = "b3726b90ec733dad06e6dbf10939948d6f88d611" }
 keccak256 = { git = "https://github.com/XuJiandong/leanVM.git", rev = "b3726b90ec733dad06e6dbf10939948d6f88d611" }
+lean_sphincs = { git = "https://github.com/XuJiandong/leanVM.git", rev = "b3726b90ec733dad06e6dbf10939948d6f88d611", default-features = false }
 miniz_oxide = { version = "0.8", default-features = false }
 molecule = { version = "0.9", default-features = false }
 

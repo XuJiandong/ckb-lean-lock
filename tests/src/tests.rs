@@ -139,17 +139,78 @@ fn with_guest(ctx: &mut Context, tx: &TransactionView) -> TransactionView {
 }
 
 #[test]
-fn single_signer_spends_one_otx() {
+fn single_otx_verifies_raw_signature_without_guest() {
     let key = prover(&[3]);
-    let (mut ctx, tx) = transaction(&[Some(&key)], &[]);
+    let (ctx, tx) = transaction(&[Some(&key)], &[]);
     let hash = digest(&ctx, &tx, 0..1, 0..2, &[witness(1, 2, None)]);
-    let proof = prover(&[&[3][..], &hash].concat());
-    let signed = tx
+    let mut signature = prover(&[&[3][..], &hash].concat());
+    assert_eq!(signature.len(), 6772);
+    let signed = |sig: &[u8]| {
+        tx.as_advanced_builder()
+            .witness(witness(1, 2, Some(sig)).pack())
+            .build()
+    };
+    let valid = signed(&signature);
+    let cycles = ctx.verify_tx(&valid, MAX_CYCLES).expect("raw signature");
+    println!("single leanSPHINCS signature, {cycles} cycles");
+
+    let changed = valid
         .as_advanced_builder()
-        .witness(witness(1, 2, Some(&proof)).pack())
+        .set_outputs_data(vec![
+            Bytes::new().pack(),
+            Bytes::from_static(b"changed").pack(),
+        ])
         .build();
-    let valid = with_guest(&mut ctx, &signed);
-    ctx.verify_tx(&valid, MAX_CYCLES).expect("single signer");
+    reject(&ctx, &changed, Error::InvalidProof);
+    reject(&ctx, &signed(&signature[1..]), Error::InvalidProof);
+    signature.push(0);
+    reject(&ctx, &signed(&signature), Error::InvalidProof);
+    signature.pop();
+    signature[0] ^= 1;
+    reject(&ctx, &signed(&signature), Error::InvalidProof);
+}
+
+#[test]
+fn single_otx_requires_one_signature_per_distinct_key() {
+    let a = prover(&[1]);
+    let b = prover(&[2]);
+    let (ctx, tx) = transaction(&[Some(&a), None, Some(&b), Some(&a)], &[]);
+    let hash = digest(
+        &ctx,
+        &tx,
+        0..4,
+        0..2,
+        &[witness(4, 2, None), witness(1, 0, None), Bytes::new()],
+    );
+    let sig_a = prover(&[&[1][..], &hash].concat());
+    let sig_b = prover(&[&[2][..], &hash].concat());
+    let signed = |second: Option<&[u8]>| {
+        tx.as_advanced_builder()
+            .witnesses([
+                witness(4, 2, Some(&sig_a)).pack(),
+                Bytes::from_static(b"unrelated lock").pack(),
+                witness(1, 0, second).pack(),
+                // No witness for the repeated key.
+            ])
+            .build()
+    };
+    ctx.verify_tx(&signed(Some(&sig_b)), MAX_CYCLES)
+        .expect("both signatures");
+    reject(&ctx, &signed(None), Error::MissingProof);
+    reject(&ctx, &signed(Some(&sig_a)), Error::InvalidProof);
+}
+
+#[test]
+fn two_otxs_with_the_same_key_still_require_aggregation() {
+    let key = prover(&[1]);
+    let (ctx, tx) = transaction(&[Some(&key), Some(&key)], &[]);
+    let mut signed = tx.as_advanced_builder();
+    for i in 0..2 {
+        let hash = digest(&ctx, &tx, i..i + 1, i..i + 1, &[witness(1, 1, None)]);
+        let signature = prover(&[&[1][..], &hash].concat());
+        signed = signed.witness(witness(1, 1, Some(&signature)).pack());
+    }
+    reject(&ctx, &signed.build(), Error::InvalidProof);
 }
 
 #[test]
@@ -284,6 +345,8 @@ fn rejects_malformed_witnesses() {
 fn proof_is_required_in_first_witness() {
     let key = Some([1u8; 40].as_slice());
     for proof in [None, Some(&[][..])] {
+        let (ctx, tx) = transaction(&[key], &[witness(1, 2, proof)]);
+        reject(&ctx, &tx, Error::MissingProof);
         let (ctx, tx) = transaction(
             &[key, key],
             &[witness(1, 1, proof), witness(1, 1, Some(b"proof"))],

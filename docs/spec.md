@@ -71,6 +71,18 @@ Off-chain, the aggregator passes all `(public key, message, signature)` triples 
 
 On-chain, the lock reconstructs the expected `(public key, message)` pairs from all OTXs, sorts them lexicographically, and removes duplicates. Because the total compressed leanVM guest bytecode is too large (more than 1M), deploy four separate cells containing the compressed leanVM guest bytecode. Include all four in `cell_deps`. The lock locates each cell by its data hash and accepts only if the execution proof verifies against the expected pairs and the deferred bytecode evaluation matches the proof's claimed value.
 
+
+## Non-aggregation mode
+When the script detects that there is only one OTX, the `LeanLockWitness.signature` is the leanSPHINCS signature, and verification follows the leanSPHINCS scheme.
+This supports non-aggregation signatures and can sometimes replace the [quantum-resistant-lock-script](https://github.com/nervosnetwork/quantum-resistant-lock-script).
+
+
+## Aggregation Service
+Normal users craft and sign OTXs locally, with the signature field holding a leanSPHINCS signature rather than a proof. They send the OTXs to an aggregation service that can combine them into one, or they can send them directly to a CKB node using non-aggregation mode.
+
+Anyone can run an aggregation service, so it is decentralized. Operators may charge a fee for assembling a transaction, depending on the cost of generating the proof. The aggregation service combines all leanSPHINCS signatures to generate a proof and puts it in the first OTX's witness.
+
+
 ## Q & A
 * Q: Why are cell_deps and header_deps not included in CKB_TX_MESSAGE_ALL?
 - A: Because cell_deps and header_deps can be duplicated across OTXs, so we cannot handle them individually.

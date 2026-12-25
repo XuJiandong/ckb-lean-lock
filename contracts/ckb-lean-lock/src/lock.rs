@@ -18,6 +18,7 @@ use ckb_std::{
     syscalls,
 };
 use keccak256::Hasher;
+use lean_sphincs::{LeanSphincsPublicKey, LeanSphincsSignature, MESSAGE_LEN, PUB_KEY_SIZE};
 
 impl From<SysError> for Error {
     fn from(err: SysError) -> Self {
@@ -36,7 +37,7 @@ struct Witness {
     inputs: usize,
     outputs: usize,
     unsigned: WitnessArgs,
-    proof: Option<Bytes>,
+    signature: Option<Bytes>,
 }
 
 fn witness(index: usize) -> Result<Option<Witness>, Error> {
@@ -66,14 +67,12 @@ fn witness(index: usize) -> Result<Option<Witness>, Error> {
         inputs: u16::from_le_bytes(inputs.into()) as usize,
         outputs: u16::from_le_bytes(outputs.into()) as usize,
         unsigned,
-        proof: if index == 0 {
-            // Keep a view into witness zero instead of copying the entire proof.
-            lean.signature()
-                .to_opt()
-                .map(|sig| raw.slice_ref(sig.raw_data()))
-        } else {
-            None
-        },
+        // Keep a view into the witness instead of copying the signature or proof.
+        signature: lean
+            .signature()
+            .to_opt()
+            .map(|sig| raw.slice_ref(sig.raw_data()))
+            .filter(|sig| !sig.is_empty()),
     }))
 }
 
@@ -116,6 +115,33 @@ fn is_first_group(script: &Script) -> Result<bool, Error> {
     }
 }
 
+struct Signer {
+    index: usize,
+    key: [u8; PUB_KEY_SIZE],
+    signature: Option<Bytes>,
+}
+
+fn verify_single_otx(mut signers: Vec<Signer>, digest: [u8; 32]) -> Result<(), Error> {
+    // Each key signs once, in its first input's witness.
+    signers.sort_unstable_by_key(|s| (s.key, s.index));
+    signers.dedup_by_key(|s| s.key);
+    #[cfg(feature = "enable_log")]
+    ckb_std::log::info!("Verifying {} raw leanSPHINCS signatures", signers.len());
+    let mut message = [0; MESSAGE_LEN];
+    message[..digest.len()].copy_from_slice(&digest);
+    for signer in signers {
+        let bytes = signer.signature.ok_or(Error::MissingProof)?;
+        let signature = LeanSphincsSignature::from_bytes(
+            bytes.as_ref().try_into().map_err(|_| Error::InvalidProof)?,
+        );
+        let key = LeanSphincsPublicKey::from_bytes(&signer.key);
+        if !lean_sphincs::verify(&key, &message, &signature) {
+            return Err(Error::InvalidProof);
+        }
+    }
+    Ok(())
+}
+
 fn verify() -> Result<(), Error> {
     let script = load_script()?;
     if !is_first_group(&script)? {
@@ -124,11 +150,8 @@ fn verify() -> Result<(), Error> {
     let mut claims: Vec<Claim> = Vec::new();
     let mut proof = None;
     let (mut input, mut output) = (0, 0);
+    let mut leader = load_cell_lock(input, Source::Input)?;
     loop {
-        let leader = match load_cell_lock(input, Source::Input) {
-            Err(SysError::IndexOutOfBound) => break,
-            result => result?,
-        };
         if !same_code(&leader, &script) {
             return Err(Error::InvalidLeader);
         }
@@ -136,47 +159,72 @@ fn verify() -> Result<(), Error> {
         if header.inputs == 0 {
             return Err(Error::InvalidRange);
         }
-        if input == 0 {
-            proof = Some(
-                header
-                    .proof
-                    .filter(|p| !p.is_empty())
-                    .ok_or(Error::MissingProof)?,
-            );
-        }
         let mut hash = Hasher::new();
         let mut signers = Vec::new();
         for i in input..input + header.inputs {
             hash.update(load_input(i, Source::Input)?.as_slice());
             let lock = hash_cell(&mut hash, i, Source::Input)?.lock();
             if same_code(&lock, &script) {
-                let key: [u8; 40] = lock
+                let key = lock
                     .args()
                     .raw_data()
                     .as_ref()
                     .try_into()
                     .map_err(|_| Error::InvalidKey)?;
-                signers.push((i, key));
+                signers.push(Signer {
+                    index: i,
+                    key,
+                    signature: None,
+                });
             }
         }
         for i in output..output + header.outputs {
             hash_cell(&mut hash, i, Source::Output)?;
         }
 
+        // Only an OTX that starts at zero and covers all inputs uses raw signatures.
+        let last = match load_cell_lock(input + header.inputs, Source::Input) {
+            Ok(next) => {
+                leader = next;
+                false
+            }
+            Err(SysError::IndexOutOfBound) => true,
+            Err(err) => return Err(err.into()),
+        };
+        if last
+            && load_cell_capacity(output + header.outputs, Source::Output)
+                != Err(SysError::IndexOutOfBound)
+        {
+            return Err(Error::InvalidRange);
+        }
+        let single_otx = input == 0 && last;
         hash_bytes(&mut hash, header.unsigned.as_slice());
-        for &(i, _) in signers.iter().skip(1) {
-            match witness(i)? {
-                Some(w) => hash_bytes(&mut hash, w.unsigned.as_slice()),
+        if single_otx {
+            signers[0].signature = header.signature;
+        } else if input == 0 {
+            proof = Some(header.signature.ok_or(Error::MissingProof)?);
+        }
+        for signer in signers.iter_mut().skip(1) {
+            match witness(signer.index)? {
+                Some(w) => {
+                    hash_bytes(&mut hash, w.unsigned.as_slice());
+                    if single_otx {
+                        signer.signature = w.signature;
+                    }
+                }
                 None => hash_bytes(&mut hash, &[]),
             }
         }
         let digest = hash.finalize();
-        claims.extend(signers.into_iter().map(|(_, key)| (key, digest)));
+        if single_otx {
+            return verify_single_otx(signers, digest);
+        }
+        claims.extend(signers.into_iter().map(|s| (s.key, digest)));
+        if last {
+            break;
+        }
         input += header.inputs;
         output += header.outputs;
-    }
-    if load_cell_capacity(output, Source::Output) != Err(SysError::IndexOutOfBound) {
-        return Err(Error::InvalidRange);
     }
     // Canonical leanVM order. A key shared across different OTXs keeps both messages.
     claims.sort_unstable();
