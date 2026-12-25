@@ -9,9 +9,11 @@ members = [
   "tests",
 ]
 
+[profile.dev]
+debug = 0
+
 [profile.release]
 overflow-checks = true
-strip = false
 codegen-units = 1
-debug = true
+debug = 0
 lto = true
