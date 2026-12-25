@@ -104,3 +104,8 @@ ckb-types = { package = "ckb-gen-types", version = "???", default-features = fal
 ```
 
 In unit tests, you are free to use other features.
+
+
+## leanVM
+The code is available locally at ~/projects/leanVM or remotely at https://github.com/XuJiandong/leanVM/tree/port-riscv (git branch `port-riscv`).
+

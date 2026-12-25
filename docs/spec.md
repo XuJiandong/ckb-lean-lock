@@ -34,7 +34,7 @@ table LeanLockWitness {
     signature: BytesOpt,
 }
 ```
-Each LeanLockWitness describes a corresponding OTX. The `input_count` and `output_count` fields denote the total number of input and output cells, respectively. The `signature` field holds the leanSPHINCS signatures.
+Each LeanLockWitness describes a corresponding OTX. The `input_count` and `output_count` fields denote the total number of input and output cells, respectively. The first OTX's `signature` field holds the aggregate proof for all OTXs.
 
 
 ## Unlock Process
@@ -61,9 +61,15 @@ Use Keccak256 as the hashing function to obtain a message (M). In an OTX, for ea
 
 Advance `current_input_index`/`current_output_index` by LeanLockWitness.input_count/LeanLockWitness.output_count and process next OTX.
 
-Finally, use leanVM's signature verification with the following parameters:
-- concatenate all public keys and messages into arrays
-- parse the witness of the first lock script matching `S.code_hash` and `S.hash_type` to obtain the signature.
+## Signature verification with leanVM
+
+CKB Lean Lock uses the [RISC-V port of leanVM](https://github.com/XuJiandong/leanVM/tree/port-riscv) to verify one aggregate proof per transaction.
+
+For each OTX, append eight zero bytes to the 32-byte Keccak-256 digest `M` to form the 40-byte message required by leanSPHINCS. Each distinct public key signs this message once. A key that appears in multiple OTXs signs each OTX's message separately.
+
+Off-chain, the aggregator passes all `(public key, message, signature)` triples to leanVM and stores the resulting `AggregateProof::to_bytes()` in `LeanLockWitness.signature` of the first matching input.
+
+On-chain, the lock reconstructs the expected `(public key, message)` pairs from all OTXs, sorts them lexicographically, and removes duplicates. Because the total compressed leanVM guest bytecode is too large (more than 1M), deploy four separate cells containing the compressed leanVM guest bytecode. Include all four in `cell_deps`. The lock locates each cell by its data hash and accepts only if the execution proof verifies against the expected pairs and the deferred bytecode evaluation matches the proof's claimed value.
 
 ## Q & A
 * Q: Why are cell_deps and header_deps not included in CKB_TX_MESSAGE_ALL?

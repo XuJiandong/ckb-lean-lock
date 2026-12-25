@@ -3,10 +3,8 @@
 cur_dir = $(dir $(abspath $(firstword $(MAKEFILE_LIST))))
 
 TOP := $(cur_dir)
-# RUSTFLAGS that are likely to be tweaked by developers. For example,
-# while we enable debug logs by default here, some might want to strip them
-# for minimal code size / consumed cycles.
-CUSTOM_RUSTFLAGS := -C debug-assertions
+# Set CUSTOM_RUSTFLAGS="-C debug-assertions" to enable extra debug checks.
+CUSTOM_RUSTFLAGS :=
 # Additional cargo args to append here. For example, one can use
 # make test CARGO_ARGS="-- --nocapture" so as to inspect data emitted to
 # stdout in unit tests
@@ -148,7 +146,7 @@ prepare:
 # Generate checksum info for reproducible build
 CHECKSUM_FILE := build/checksums-$(MODE).txt
 checksum: build
-	shasum -a 256 build/$(MODE)/* > $(CHECKSUM_FILE)
+	shasum -a 256 build/$(MODE)/* binaries/guest-*.bin > $(CHECKSUM_FILE)
 
 # ============================================================================
 # Coverage targets (using native-simulator mode)

@@ -9,3 +9,7 @@ native-simulator = [ "ckb-testtool/native-simulator" ]
 [dependencies]
 ckb-testtool = "1.1"
 serde_json = "1.0"
+
+[dev-dependencies]
+ckb-lean-lock = { path = "../contracts/ckb-lean-lock" }
+sha3 = "0.10"

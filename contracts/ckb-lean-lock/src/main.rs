@@ -1,22 +1,13 @@
-#![cfg_attr(not(any(feature = "library", test)), no_std)]
+#![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(test), no_main)]
 
-#[cfg(any(feature = "library", test))]
-extern crate alloc;
-
 #[cfg(not(any(feature = "library", test)))]
-ckb_std::entry!(program_entry);
+ckb_std::entry!(ckb_lean_lock::program_entry);
+
+// Keep room for the proof, leanVM's work buffers and one compressed guest cell.
 #[cfg(not(any(feature = "library", test)))]
-// By default, the following heap configuration is used:
-// * 16KB fixed heap
-// * 1.2MB(rounded up to be 16-byte aligned) dynamic heap
-// * Minimal memory block in dynamic heap is 64 bytes
-// For more details, please refer to ckb-std's default_alloc macro
-// and the buddy-alloc alloc implementation.
-ckb_std::default_alloc!(16384, 1258306, 64);
-
-pub fn program_entry() -> i8 {
-    ckb_std::debug!("This is a sample contract!");
-
-    0
-}
+const FIXED_HEAP: usize = 64 * 1024;
+#[cfg(not(any(feature = "library", test)))]
+const HEAP: usize = 2560 * 1024;
+#[cfg(not(any(feature = "library", test)))]
+ckb_std::default_alloc!(FIXED_HEAP, HEAP, 64);
