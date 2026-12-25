@@ -1,0 +1,9 @@
+import blockchain;
+
+array Uint16 [byte; 2];
+
+table LeanLockWitness {
+    input_count: Uint16,
+    output_count: Uint16,
+    signature: BytesOpt,
+}
