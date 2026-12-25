@@ -1,0 +1,29 @@
+[package]
+name = "lean-lock-prover"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+debug = 0
+
+# The preparation script stages the pinned native prover under target.
+[dependencies]
+aggregation = { path = "../../target/leanvm/crates/aggregation" }
+dispatch = { path = "../../target/leanvm/crates/dispatch" }
+lean_sphincs = { path = "../../target/leanvm/crates/lean_sphincs" }
+ckb-hash = { version = "1.1", default-features = false, features = ["ckb-contract"] }
+miniz_oxide = "0.8"
+
+[[bin]]
+name = "guest"
+path = "../../target/leanvm/bench/ckb/build.rs"
+
+[[bin]]
+name = "prove"
+path = "prove.rs"

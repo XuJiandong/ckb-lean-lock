@@ -1,0 +1,3 @@
+// Subset of ckb-gen-types' blockchain.mol, provided by ckb_types::packed.
+vector Bytes <byte>;
+option BytesOpt (Bytes);
