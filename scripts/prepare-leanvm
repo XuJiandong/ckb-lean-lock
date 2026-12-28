@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Stage the native leanVM tools from the same revision as the contract's verifier."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+root = Path(__file__).resolve().parents[1]
+metadata = json.loads(subprocess.check_output(
+    ["cargo", "metadata", "--format-version=1", "--locked"], cwd=root
+))
+verifier, = (p for p in metadata["packages"] if p["name"] == "verifier")
+source = Path(verifier["manifest_path"]).parents[2]
+dest = root / "target/leanvm"
+stamp = dest / ".source"
+if not stamp.exists() or stamp.read_text() != verifier["source"]:
+    for name in ("crates", "guests", "bench"):
+        shutil.copytree(source / name, dest / name, dirs_exist_ok=True)
+    shutil.copy(source / "Cargo.toml", dest)
+    # Rust 1.95 lacks usize::isolate_lowest_one. Only the host prover uses it.
+    fold = dest / "crates/prover/primitives/src/bit_fold.rs"
+    fold.write_text(fold.read_text().replace("v.isolate_lowest_one()", "v & v.wrapping_neg()"))
+    stamp.write_text(verifier["source"])
+
+host = root / "target/host"
+subprocess.run([
+    "cargo", "build", "--release", "--locked", "--target-dir", host,
+    "--manifest-path", root / "tests/prover/Cargo.toml",
+], cwd=root, check=True)
+generator = host / "release/guest"
+binaries = root / "binaries"
+binaries.mkdir(exist_ok=True)
+parts = [binaries / f"guest-{i}.bin" for i in range(4)]
+if any(not f.exists() or f.stat().st_mtime < generator.stat().st_mtime
+       for f in [dest / "guest.rs", *parts]):
+    subprocess.run([generator], env={**os.environ, "OUT_DIR": dest}, check=True)
+    # Keep only the verifier metadata in the build directory.
+    for part in parts:
+        (dest / part.name).replace(part)

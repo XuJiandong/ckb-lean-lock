@@ -1,2 +1,4 @@
 # ckb-lean-lock
-A leanVM-powered CKB lock script for efficient signature aggregation.
+
+A CKB demo lock script demonstrating the capability of using
+[leanVM](https://github.com/leanEthereum/leanVM) to aggregate signatures. See the [document](./docs/spec.md).
