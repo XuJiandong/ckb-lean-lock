@@ -2,9 +2,21 @@
 CKB Lean Lock is a lock script that utilizes [leanVM](https://github.com/leanEthereum/leanVM) to aggregate signatures efficiently.
 It is based on the fact that leanVM can reduce signature size through aggregation. 
 
-
 ## Why & How
-For example, at commit [8cc0d76](https://github.com/ethereum/lean-sphincs/tree/8cc0d76056d9a102bb08fd245d96bb08e77b3e0a), 500 leanSPHINCS signatures take only 362K bytes, roughly 724 bytes each. This is much smaller than any other post-quantum signature scheme.
+For example, at commit [8cc0d76](https://github.com/ethereum/lean-sphincs/tree/8cc0d76056d9a102bb08fd245d96bb08e77b3e0a), leanSPHINCS on leanVM has the following
+signature tables:
+
+| leanSPHINCS signatures | Proof size (bytes) | Proof size (KiB) |
+|---:|---:|---:|
+| 10 | 286,184 | 279.5 |
+| 100 | 323,016 | 315.4 |
+| 200 | 336,768 | 328.9 |
+| 500 | 368,880 | 360.2 |
+| 1,000 | 394,072 | 384.8 |
+| 2,000 | 407,696 | 398.1 |
+
+The more signatures it aggregates, the smaller each signature becomes.
+
 To adopt this solution on CKB, a careful design is required. CKB has no native signature aggregation mechanism, so we must design one from scratch.
 Inspired by [open transaction](https://github.com/nervosnetwork/ckb/discussions/3607), this document introduces a new lock script aggregation scheme for leanVM.
 
@@ -12,7 +24,8 @@ Basically, each user sends an open transaction (OTX) instead of a full transacti
 difference is that it has special lock script processing.
 
 The following diagram provides an overview of OTX and how it is organized:
-<img src="./otx.png">
+
+<img src="./otx.png" width="600" alt="OTX overview">
 
 Different colors represent distinct OTXs. There are 3 OTXs in total shown above.
 
@@ -57,7 +70,7 @@ Then it follows [CKB_TX_MESSAGE_ALL](https://github.com/nervosnetwork/rfcs/pull/
    - Hash the length of the witness field, packed as a little-endian unsigned 32-bit integer.
    - Hash the full witness field, or the full content returned by the Load Witness syscall, given the correct index and source.
 
-Use Keccak256 as the hashing function to obtain a message (M). In an OTX, for each lock script with the same `code_hash`/`hash_type` as `S`, collect its pubkey as PK, removing duplications. This yields an array of pubkeys [PKi, PKi+1, ..., PKi+n] and an array of messages [M, M, ..., M] of the same size.
+Use SHAKE256(40-byte output) as the hashing function to obtain a message (M). In an OTX, for each lock script with the same `code_hash`/`hash_type` as `S`, collect its pubkey as PK, removing duplications. This yields an array of pubkeys [PKi, PKi+1, ..., PKi+n] and an array of messages [M, M, ..., M] of the same size.
 
 Advance `current_input_index`/`current_output_index` by LeanLockWitness.input_count/LeanLockWitness.output_count and process next OTX.
 
@@ -65,7 +78,7 @@ Advance `current_input_index`/`current_output_index` by LeanLockWitness.input_co
 
 CKB Lean Lock uses the [RISC-V port of leanVM](https://github.com/XuJiandong/leanVM/tree/port-riscv) to verify one aggregate proof per transaction.
 
-For each OTX, append eight zero bytes to the 32-byte Keccak-256 digest `M` to form the 40-byte message required by leanSPHINCS. Each distinct public key signs this message once. A key that appears in multiple OTXs signs each OTX's message separately.
+For each OTX, `M` is the 40-byte SHAKE256 message required by leanSPHINCS. Each distinct public key signs this message once, and a key that appears in multiple OTXs signs each OTX's message separately.
 
 Off-chain, the aggregator passes all `(public key, message, signature)` triples to leanVM and stores the resulting `AggregateProof::to_bytes()` in `LeanLockWitness.signature` of the first matching input.
 

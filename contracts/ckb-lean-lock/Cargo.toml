@@ -10,6 +10,7 @@ keccak256 = { git = "https://github.com/XuJiandong/leanVM.git", rev = "b3726b90e
 lean_sphincs = { git = "https://github.com/XuJiandong/leanVM.git", rev = "b3726b90ec733dad06e6dbf10939948d6f88d611", default-features = false }
 miniz_oxide = { version = "0.8", default-features = false }
 molecule = { version = "0.9", default-features = false }
+sha3 = { version = "0.10", default-features = false }
 
 [features]
 enable_log = ["ckb-std/log"]

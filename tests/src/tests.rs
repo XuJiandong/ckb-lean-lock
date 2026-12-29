@@ -10,7 +10,10 @@ use ckb_testtool::{
     },
     context::Context,
 };
-use sha3::{Digest, Keccak256};
+use sha3::{
+    Shake256,
+    digest::{ExtendableOutput, Update},
+};
 use std::{
     io::Write,
     ops::Range,
@@ -106,8 +109,8 @@ fn digest(
     inputs: Range<usize>,
     outputs: Range<usize>,
     witnesses: &[Bytes],
-) -> [u8; 32] {
-    let mut hash = Keccak256::new();
+) -> [u8; 40] {
+    let mut hash = Shake256::default();
     for i in inputs {
         let input = tx.inputs().get(i).unwrap();
         let (cell, data) = ctx.get_cell(&input.previous_output()).unwrap();
@@ -122,7 +125,9 @@ fn digest(
     for w in witnesses {
         hash.update(w.pack().as_slice());
     }
-    hash.finalize().into()
+    let mut message = [0; 40];
+    hash.finalize_xof_into(&mut message);
+    message
 }
 
 fn with_guest(ctx: &mut Context, tx: &TransactionView) -> TransactionView {
@@ -153,6 +158,12 @@ fn single_otx_verifies_raw_signature_without_guest() {
     let valid = signed(&signature);
     let cycles = ctx.verify_tx(&valid, MAX_CYCLES).expect("raw signature");
     println!("single leanSPHINCS signature, {cycles} cycles");
+
+    // A signature with the same first 32 message bytes must still bind the last byte.
+    let mut wrong_message = hash;
+    wrong_message[39] ^= 1;
+    let wrong_signature = prover(&[&[3][..], &wrong_message].concat());
+    reject(&ctx, &signed(&wrong_signature), Error::InvalidProof);
 
     let changed = valid
         .as_advanced_builder()
