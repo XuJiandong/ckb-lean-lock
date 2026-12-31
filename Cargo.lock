@@ -351,6 +351,7 @@ dependencies = [
  "lean_sphincs",
  "miniz_oxide 0.8.9",
  "molecule",
+ "sha3",
  "verifier",
 ]
 

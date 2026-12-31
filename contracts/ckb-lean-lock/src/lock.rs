@@ -17,8 +17,11 @@ use ckb_std::{
     },
     syscalls,
 };
-use keccak256::Hasher;
-use lean_sphincs::{LeanSphincsPublicKey, LeanSphincsSignature, MESSAGE_LEN, PUB_KEY_SIZE};
+use lean_sphincs::{LeanSphincsPublicKey, LeanSphincsSignature, Message, PUB_KEY_SIZE};
+use sha3::{
+    Shake256,
+    digest::{ExtendableOutput, Update},
+};
 
 impl From<SysError> for Error {
     fn from(err: SysError) -> Self {
@@ -76,12 +79,12 @@ fn witness(index: usize) -> Result<Option<Witness>, Error> {
     }))
 }
 
-fn hash_bytes(hash: &mut Hasher, bytes: &[u8]) {
-    hash.update(&(bytes.len() as u32).to_le_bytes())
-        .update(bytes);
+fn hash_bytes(hash: &mut Shake256, bytes: &[u8]) {
+    hash.update(&(bytes.len() as u32).to_le_bytes());
+    hash.update(bytes);
 }
 
-fn hash_cell(hash: &mut Hasher, index: usize, source: Source) -> Result<CellOutput, Error> {
+fn hash_cell(hash: &mut Shake256, index: usize, source: Source) -> Result<CellOutput, Error> {
     let cell = load_cell(index, source)?;
     hash.update(cell.as_slice());
     // Stream the data so large resolved inputs don't compete with the proof for heap space.
@@ -121,21 +124,19 @@ struct Signer {
     signature: Option<Bytes>,
 }
 
-fn verify_single_otx(mut signers: Vec<Signer>, digest: [u8; 32]) -> Result<(), Error> {
+fn verify_single_otx(mut signers: Vec<Signer>, message: &Message) -> Result<(), Error> {
     // Each key signs once, in its first input's witness.
     signers.sort_unstable_by_key(|s| (s.key, s.index));
     signers.dedup_by_key(|s| s.key);
     #[cfg(feature = "enable_log")]
     ckb_std::log::info!("Verifying {} raw leanSPHINCS signatures", signers.len());
-    let mut message = [0; MESSAGE_LEN];
-    message[..digest.len()].copy_from_slice(&digest);
     for signer in signers {
         let bytes = signer.signature.ok_or(Error::MissingProof)?;
         let signature = LeanSphincsSignature::from_bytes(
             bytes.as_ref().try_into().map_err(|_| Error::InvalidProof)?,
         );
         let key = LeanSphincsPublicKey::from_bytes(&signer.key);
-        if !lean_sphincs::verify(&key, &message, &signature) {
+        if !lean_sphincs::verify(&key, message, &signature) {
             return Err(Error::InvalidProof);
         }
     }
@@ -159,7 +160,7 @@ fn verify() -> Result<(), Error> {
         if header.inputs == 0 {
             return Err(Error::InvalidRange);
         }
-        let mut hash = Hasher::new();
+        let mut hash = Shake256::default();
         let mut signers = Vec::new();
         for i in input..input + header.inputs {
             hash.update(load_input(i, Source::Input)?.as_slice());
@@ -215,11 +216,12 @@ fn verify() -> Result<(), Error> {
                 None => hash_bytes(&mut hash, &[]),
             }
         }
-        let digest = hash.finalize();
+        let mut message = [0; lean_sphincs::MESSAGE_LEN];
+        hash.finalize_xof_into(&mut message);
         if single_otx {
-            return verify_single_otx(signers, digest);
+            return verify_single_otx(signers, &message);
         }
-        claims.extend(signers.into_iter().map(|s| (s.key, digest)));
+        claims.extend(signers.into_iter().map(|s| (s.key, message)));
         if last {
             break;
         }

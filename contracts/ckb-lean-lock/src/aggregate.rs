@@ -4,6 +4,7 @@ use crate::Error;
 use alloc::vec::Vec;
 use ckb_std::{ckb_constants::Source, high_level::look_for_dep_with_data_hash, syscalls};
 use keccak256::Hasher;
+use lean_sphincs::{Message, PUB_KEY_SIZE};
 use verifier::{Bytecode, E, K};
 
 include!(concat!(
@@ -11,7 +12,7 @@ include!(concat!(
     "/../../target/leanvm/guest.rs"
 ));
 
-pub type Claim = ([u8; 40], [u8; 32]);
+pub type Claim = ([u8; PUB_KEY_SIZE], Message);
 
 struct Part {
     hash: [u8; 32],
@@ -63,13 +64,10 @@ fn evaluate_block(mut groups: &[u8], low: &[E]) -> E {
 
 pub fn verify(claims: &[Claim], aggregate: &[u8]) -> Option<()> {
     // The guest hashes PK.root | PK.seed | message, sorted by the wire key
-    // PK.seed | PK.root and then message. Right-pad Keccak256 to 40 bytes.
+    // PK.seed | PK.root and then message.
     let mut list = Hasher::new();
-    for (key, digest) in claims {
-        list.update(&key[20..])
-            .update(&key[..20])
-            .update(digest)
-            .update(&[0; 8]);
+    for (key, message) in claims {
+        list.update(&key[20..]).update(&key[..20]).update(message);
     }
     let mut statement = Hasher::new();
     statement.update(&IV);
